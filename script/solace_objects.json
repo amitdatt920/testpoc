@@ -1,0 +1,18 @@
+{
+"queues": [
+{
+"queueName": "Q.TEST.018",
+"accessType": "exclusive",
+"egressEnabled": true,
+"ingressEnabled": true,
+"permission": "consume"
+}
+],
+"clientProfiles": [
+{
+"clientProfileName": "CP.TEST",
+"allowGuaranteedMsgSendEnabled": true,
+"allowGuaranteedMsgReceiveEnabled": true
+}
+]
+}
