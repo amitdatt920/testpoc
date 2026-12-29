@@ -1,0 +1,85 @@
+{
+    "ClientProfile": {
+        "Create": {
+            "name": "azureis-cp",
+            "allowGuaranteedMsgSendEnabled": true,
+            "allowGuaranteedMsgReceiveEnabled": true,
+            "compressionEnabled": true,
+            "replicationAllowClientConnectWhenStandbyEnabled": false,
+            "allowTransactedSessionsEnabled": true,
+            "allowBridgeConnectionsEnabled": true,
+            "allowGuaranteedEndpointCreateEnabled": true,
+            "allowSharedSubscriptionsEnabled": false,
+            "tlsAllowDowngradeToPlainTextEnabled": false
+        }
+    },
+    "Queue": {
+        "create": [
+          {
+                "queueName": "dmq-onenav-petc-spropr-prc-sourcing",
+                "owner": "#rdp/azure-petc",
+                "permission": "consume",
+                "egressEnabled": true,
+                "maxRedeliveryCount": 4
+            },
+            {
+                "queueName": "q-onenav-petc-spropr-prc-sourcing2",
+                "deadMsgQueue": "dmq-onenav-petc-spropr-prc-sourcing",
+                "owner": "#rdp/azure-petc",
+                "permission": "no-access",
+                "egressEnabled": true,
+                "maxRedeliveryCount": 4
+            }
+        ]
+    },
+    "Subscription": {
+        "create": [
+                 {
+                "queueName": "q-onenav-petc-spropr-prc-sourcing",
+                "SUBSCRIPTION_LIST": [               
+
+"spr/opr/s4petc/sourcing/1000/created/v1/live/s4petc/emea/pl/vendor/customer/pl/*/ic5084plab/*/zicb/*/*"                    
+                ]
+            }
+           
+        ]
+    },
+    "RDP": {
+        "create": [
+            {
+                "clientProfileName": "azureis-cp",
+                "enabled": true,
+                "restDeliveryPointName": "azure-petccppp"
+            }
+        ]
+    },
+    "RestConsumer": {
+        "create": [
+            {
+                "restDeliveryPointName": "azure-petccppp",
+                "restConsumerName": "azure-petccppp",
+                "remotePort": 443,
+                "httpMethod": "post",
+                "tlsEnabled": true,
+                "outgoingConnectionCount": 10,
+                "authenticationScheme": "oauth-client",
+                "authenticationOauthClientId": "zzzz",
+                "authenticationOauthClientScope": "https://servicebus.azure.net/.default",
+                "authenticationOauthClientTokenExpiryDefault": 3599,
+                "authenticationOauthClientSecret": "yyy",
+                "authenticationOauthClientTokenEndpoint": "https://login.microsoftonline.com/2fc13e34-f03f-498b-982a-7cb446e25jj6/oauth2/v2.0/token"
+            }
+        ]
+    },
+    "RDP_Queue_Binding": {
+        "create": [
+             {
+                "restDeliveryPointName": "azure-petccppp",
+                "queueBindingName": "q-salsify-mgs-pdtpgm-sys-packagingmatspec",
+                "postRequestTarget": "/sendmessagetoservicebus/ASBPublish?queueName=sbq-salsifymgspdtpslsys-packingmatspec-dev",
+                "requestTargetEvaluation": "none"
+            }
+
+        ]
+    }   
+}
