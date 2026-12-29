@@ -1,0 +1,37 @@
+
+name: Create Solace Objects
+
+on:
+  workflow_dispatch:
+    inputs:
+      solace_vpn:
+        description: 'Enter Solace Message VPN Name'
+        required: true
+        type: string
+        default: ''
+
+jobs:
+  create-solace-objects:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Execute Solace Object Creation
+        env:
+          SOLACE_HOST: ${{ secrets.SOLACE_HOST }}
+          SOLACE_USERNAME: ${{ secrets.SOLACE_USERNAME }}
+          SOLACE_PASSWORD: ${{ secrets.SOLACE_PASSWORD }}
+          SOLACE_VPN: ${{ inputs.solace_vpn }}
+          SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
+        run: python python/create_objects_modified.py
