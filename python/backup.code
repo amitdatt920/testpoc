@@ -1,0 +1,104 @@
+def read_rdp_details():
+
+    print("\n\n========== SOLACE RDP REPORT ==========\n")
+    print("Application Name:", APPLICATION_NAME)
+
+    vpn = quote(SOLACE_VPN, safe="")
+
+    # Read all RDPs
+    rdps = semp_get(
+        f"msgVpns/{vpn}/restDeliveryPoints"
+    )
+
+    # Filter RDPs by application name
+    matching_rdps = [
+        rdp for rdp in rdps
+        if APPLICATION_NAME.lower() in
+        rdp.get("restDeliveryPointName", "").lower()
+    ]
+
+    print("Total Matching RDPs:", len(matching_rdps))
+
+    if not matching_rdps:
+        print("No RDPs found for this application.")
+        return
+
+    # Read RDP operational status
+    try:
+        monitor_rdps = semp_get(
+            f"msgVpns/{vpn}/restDeliveryPoints",
+            monitor=True
+        )
+
+        status_map = {
+            item.get("restDeliveryPointName"): item
+            for item in monitor_rdps
+        }
+
+    except requests.RequestException:
+        status_map = {}
+
+    # Process matching RDPs only
+    for rdp in matching_rdps:
+
+        rdp_name = rdp.get("restDeliveryPointName")
+
+        encoded_rdp = quote(rdp_name, safe="")
+
+        print("\n" + "=" * 100)
+
+        print("\nRDP Name       :", rdp_name)
+        print("Enabled        :", rdp.get("enabled"))
+        print("Client Profile :", rdp.get("clientProfileName"))
+
+        status = status_map.get(rdp_name, {})
+
+        print("Operational Up :", status.get("up", "Not available"))
+
+        if status.get("lastFailureReason"):
+            print("Last Failure   :", status.get("lastFailureReason"))
+
+        # Queue Bindings
+        print("\nQueue Bindings:")
+
+        bindings = semp_get(
+            f"msgVpns/{vpn}/restDeliveryPoints/"
+            f"{encoded_rdp}/queueBindings"
+        )
+
+        if bindings:
+            for binding in bindings:
+                print("\n  Queue Name:", binding.get("queueBindingName"))
+                print("  Request Target:", binding.get("postRequestTarget"))
+                print(
+                    "  Gateway Replace Target Authority:",
+                    binding.get("gatewayReplaceTargetAuthorityEnabled")
+                )
+        else:
+            print("  No queue bindings found.")
+
+        # REST Consumers
+        print("\nREST Consumers:")
+
+        consumers = semp_get(
+            f"msgVpns/{vpn}/restDeliveryPoints/"
+            f"{encoded_rdp}/restConsumers"
+        )
+
+        if consumers:
+            for consumer in consumers:
+                print("\n  Consumer Name:", consumer.get("restConsumerName"))
+                print("  Remote Host:", consumer.get("remoteHost"))
+                print("  Remote Port:", consumer.get("remotePort"))
+                print("  Enabled:", consumer.get("enabled"))
+                print("  TLS Enabled:", consumer.get("tlsEnabled"))
+                print("  Authentication Scheme:", consumer.get("authenticationScheme"))
+                print(
+                    "  Authentication Username:",
+                    consumer.get("authenticationHttpBasicUsername")
+                )
+        else:
+            print("  No REST consumers found.")
+
+    print("\n" + "=" * 100)
+    print("\n========== RDP EXTRACTION COMPLETED ==========\n")
