@@ -1,0 +1,55 @@
+
+name: Read Solace Event Portal Application Configuration
+
+on:
+  workflow_dispatch:
+    inputs:
+      application_name:
+        description: "Enter Solace Event Portal Application Name"
+        required: true
+        type: string
+
+      message_vpn:
+        description: "Solace Message VPN"
+        required: true
+        type: string
+
+jobs:
+  extract-application:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+
+      - name: Extract Application Configuration
+        env:
+          APPLICATION_NAME: ${{ inputs.application_name }}
+          MESSAGE_VPN: ${{ inputs.message_vpn }}
+
+          SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
+
+          SOLACE_SEMP_BASE_URL: ${{ secrets.SOLACE_SEMP_BASE_URL }}
+          SOLACE_SEMP_USERNAME: ${{ secrets.SOLACE_SEMP_USERNAME }}
+          SOLACE_SEMP_PASSWORD: ${{ secrets.SOLACE_SEMP_PASSWORD }}
+
+        run: |
+          python scripts/read_solace_application.py
+
+      - name: Upload Application Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: solace-application-configuration
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
