@@ -39,9 +39,9 @@ jobs:
 
           SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
 
-          SOLACE_SEMP_BASE_URL: ${{ secrets.SOLACE_SEMP_BASE_URL }}
-          SOLACE_SEMP_USERNAME: ${{ secrets.SOLACE_SEMP_USERNAME }}
-          SOLACE_SEMP_PASSWORD: ${{ secrets.SOLACE_SEMP_PASSWORD }}
+          SOLACE_SEMP_BASE_URL: ${{ secrets.SOLACE_HOST }}
+          SOLACE_SEMP_USERNAME: ${{ secrets.SOLACE_USERNAME }}
+          SOLACE_SEMP_PASSWORD: ${{ secrets.SOLACE_PASSWORD }}
 
         run: |
           python scripts/read_solace_application.py
