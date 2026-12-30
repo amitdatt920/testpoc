@@ -1,3 +1,6 @@
+That IndentationError comes from the unindented try: block under if __name__ == "__main__": from the first snippet.
+Here is the complete, clean, copy-pasteable file with all indentation fixed so you can overwrite read_list_app_modified.py directly without patching lines:
+python
 import os
 import requests
 import json
@@ -6,7 +9,7 @@ import json
 # Solace Event Portal Configuration
 # =========================================================
 
-BASE_URL = "https://api.solace.cloud/api/v2/architecture"
+BASE_URL = "https://solace.cloud"
 
 TOKEN = os.getenv("SOLACE_EVENT_PORTAL_TOKEN")
 
@@ -368,8 +371,9 @@ def main():
                             subscription_value(sub)
                         )
 
-                else: 
-                       print("    No subscriptions found")
+                else:
+Use code with caution.
+print("    No subscriptions found")
 # -------------------------------------------------
 # 9. RDP Configuration Details
 # -------------------------------------------------
@@ -377,14 +381,13 @@ print_rdp_details(version_id)
 print("\n" + "-" * 110)
 print("\n========== EXTRACTION COMPLETED ==========\n")
 
-
-# =========================================================
-
-
-# Execute
+=========================================================
 
 
-# =========================================================
+Execute
+
+
+=========================================================
 
 if name == "main":
 try:
