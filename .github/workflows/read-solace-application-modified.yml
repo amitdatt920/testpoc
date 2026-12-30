@@ -1,55 +1,51 @@
-
-name: Read Solace Event Portal Application Configuration
+name: Read Solace Application Details
 
 on:
   workflow_dispatch:
     inputs:
       application_name:
-        description: "Enter Solace Event Portal Application Name"
-        required: true
-        type: string
-
-      message_vpn:
-        description: "Solace Message VPN"
+        description: 'Enter the Solace Event Portal Application Name'
         required: true
         type: string
 
 jobs:
-  extract-application:
+  read-solace-application:
     runs-on: ubuntu-latest
 
     steps:
+      # Step 1: Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # Step 2: Setup Python
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
-      - name: Install Dependencies
+      # Step 3: Install Dependencies
+      - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
           pip install requests
 
-      - name: Extract Application Configuration
+      # Step 4: Read Application Details
+      - name: Read Solace Application Details
         env:
-          APPLICATION_NAME: ${{ inputs.application_name }}
-          MESSAGE_VPN: ${{ inputs.message_vpn }}
-
           SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
-
-          SOLACE_SEMP_BASE_URL: ${{ secrets.SOLACE_HOST }}
-          SOLACE_SEMP_USERNAME: ${{ secrets.SOLACE_USERNAME }}
-          SOLACE_SEMP_PASSWORD: ${{ secrets.SOLACE_PASSWORD }}
-
+          APPLICATION_NAME: ${{ inputs.application_name }}
         run: |
-          python python/read_solace_application.py
+          echo "Reading Solace Application: $APPLICATION_NAME"
+          python python/read_list_app_modifed_add.py
 
-      - name: Upload Application Report
+      # Step 5: Upload Generated Reports
+      - name: Upload Application Details
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: solace-application-configuration
-          path: output/
-          if-no-files-found: error
+          name: solace-application-details
+          path: |
+            solace_application_details.json
+            solace_application_details.csv
+          if-no-files-found: warn
           retention-days: 30
