@@ -1,1 +1,54 @@
 
+
+name: Read Solace Application Details
+
+on:
+  workflow_dispatch:
+
+  # Optional: Run automatically when code is pushed
+  push:
+    branches:
+      - main
+    paths:
+      - 'python/read_list_app.py'
+      - '.github/workflows/read_solace_applications.yml'
+
+jobs:
+  read-solace-applications:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Step 2: Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Step 3: Install Dependencies
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests
+
+      # Step 4: Execute Python Script
+      - name: Read Solace Application Details
+        env:
+          SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
+        run: |
+          python python/read_list_app.py
+
+      # Step 5: Upload Generated JSON and CSV
+      - name: Upload Application Details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: solace-application-details
+          path: |
+            solace_application_details.json
+            solace_application_details.csv
+          if-no-files-found: warn
+          retention-days: 30
