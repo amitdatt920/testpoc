@@ -76,7 +76,7 @@
         "create": [
              {
                 "restDeliveryPointName": "azure-petccppp",
-                "queueBindingName": "q-salsify-mgs-pdtpgm-sys-packagingmatspec",
+                "queueBindingName": "q-onenav-petc-spropr-prc-sourcing",
                 "postRequestTarget": "/sendmessagetoservicebus/ASBPublish?queueName=sbq-salsifymgspdtpslsys-packingmatspec-dev",
                 "requestTargetEvaluation": "none"
             }
