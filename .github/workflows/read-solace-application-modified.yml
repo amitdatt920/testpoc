@@ -39,13 +39,23 @@ jobs:
           python python/read_list_app_user_input.py
 
       # Step 5: Upload Generated Reports
-      - name: Upload Application Details
+      # - name: Upload Application Details
+       #  if: always()
+        # uses: actions/upload-artifact@v4
+        # with:
+         #  name: solace-application-details
+          # path: |
+           #  solace_application_details.json
+           #  solace_application_details.csv
+          # if-no-files-found: warn
+          # retention-days: 30
+      
+      # Step 5: Upload Generated Deployment JSON
+      - name: Upload Solace Deployment JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: solace-application-details
-          path: |
-            solace_application_details.json
-            solace_application_details.csv
+          name: solace-deployment-${{ inputs.application_name }}
+          path: script/solace_objects_*.json
           if-no-files-found: warn
           retention-days: 30
