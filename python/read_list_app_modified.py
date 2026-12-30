@@ -1,6 +1,3 @@
-That IndentationError comes from the unindented try: block under if __name__ == "__main__": from the first snippet.
-Here is the complete, clean, copy-pasteable file with all indentation fixed so you can overwrite read_list_app_modified.py directly without patching lines:
-python
 import os
 import requests
 import json
