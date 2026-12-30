@@ -368,9 +368,9 @@ def main():
                             subscription_value(sub)
                         )
 
-                else:
-Use code with caution.
-print("    No subscriptions found")
+                else: 
+                    
+                       print("    No subscriptions found")
 # -------------------------------------------------
 # 9. RDP Configuration Details
 # -------------------------------------------------
@@ -378,18 +378,16 @@ print_rdp_details(version_id)
 print("\n" + "-" * 110)
 print("\n========== EXTRACTION COMPLETED ==========\n")
 
-=========================================================
+# =========================================================
+# Execute
+# =========================================================
 
+if __name__ == "__main__":
+    try:
+        main()
 
-Execute
+    except requests.RequestException as error:
+        print("\nSolace API Error:", error)
 
-
-=========================================================
-
-if name == "main":
-try:
-main()
-except requests.RequestException as error:
-print("\nSolace API Error:", error)
-except Exception as error:
-print("\nExecution Error:", error)
+    except Exception as error:
+        print("\nExecution Error:", error)
