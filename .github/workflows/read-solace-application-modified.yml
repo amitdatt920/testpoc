@@ -44,7 +44,7 @@ jobs:
           SOLACE_SEMP_PASSWORD: ${{ secrets.SOLACE_PASSWORD }}
 
         run: |
-          python scripts/read_solace_application.py
+          python python/read_solace_application.py
 
       - name: Upload Application Report
         uses: actions/upload-artifact@v4
