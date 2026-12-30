@@ -1,276 +1,663 @@
-import os
-import requests
 import json
+import os
+import sys
+from typing import Any, Dict, Iterable, List, Optional
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
 
 # =========================================================
 # Solace Event Portal Configuration
 # =========================================================
 
-BASE_URL = "https://solace.cloud"
+BASE_URL = os.getenv(
+    "SOLACE_EVENT_PORTAL_BASE_URL",
+    "https://api.solace.cloud/api/v2/architecture",
+).rstrip("/")
 
 TOKEN = os.getenv("SOLACE_EVENT_PORTAL_TOKEN")
+
+PAGE_SIZE = 100
+REQUEST_TIMEOUT = 30
 
 if not TOKEN:
     raise ValueError("SOLACE_EVENT_PORTAL_TOKEN is missing")
 
+
+# =========================================================
+# HTTP session
+# =========================================================
+
 session = requests.Session()
-session.headers.update({
-    "Authorization": f"Bearer {TOKEN}",
-    "Accept": "application/json"
-})
+
+session.headers.update(
+    {
+        "Authorization": f"Bearer {TOKEN}",
+        "Accept": "application/json",
+        "User-Agent": "solace-event-portal-report/2.0",
+    }
+)
+
+retry_policy = Retry(
+    total=4,
+    connect=4,
+    read=4,
+    status=4,
+    backoff_factor=1,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET"}),
+    respect_retry_after_header=True,
+)
+
+adapter = HTTPAdapter(max_retries=retry_policy)
+session.mount("https://", adapter)
+session.mount("http://", adapter)
 
 
 # =========================================================
-# API GET
+# API helpers
 # =========================================================
 
-def api_get(endpoint, params=None):
+def api_get(
+    endpoint: str,
+    params: Optional[Dict[str, Any]] = None,
+) -> Any:
+    """Perform a GET request and return the API's data property."""
+
+    url = f"{BASE_URL}/{endpoint.lstrip('/')}"
 
     response = session.get(
-        f"{BASE_URL}/{endpoint}",
+        url,
         params=params,
-        timeout=30
+        timeout=REQUEST_TIMEOUT,
     )
 
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as error:
+        detail = response.text.strip()
 
-    result = response.json()
+        if len(detail) > 1000:
+            detail = detail[:1000] + "...[truncated]"
 
-    return result.get("data", result)
+        raise requests.HTTPError(
+            f"{error}; URL={response.url}; response={detail!r}",
+            response=response,
+        ) from error
+
+    try:
+        result = response.json()
+    except requests.JSONDecodeError as error:
+        raise ValueError(
+            f"Solace returned a non-JSON response for {response.url}"
+        ) from error
+
+    if isinstance(result, dict):
+        return result.get("data", result)
+
+    return result
 
 
-# =========================================================
-# Read all pages
-# =========================================================
+def normalize_filter_value(value: Any) -> Any:
+    """
+    Convert list-like filter values to comma-separated strings.
 
-def get_all(endpoint, extra_params=None):
+    Solace describes filters such as entityIds and applicationIds as arrays
+    separated by commas.
+    """
 
-    records = []
-    page = 1
+    if isinstance(value, (list, tuple, set)):
+        return ",".join(str(item) for item in value)
+
+    return value
+
+
+def get_all(
+    endpoint: str,
+    extra_params: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Read every page from a paginated collection endpoint."""
+
+    records: List[Dict[str, Any]] = []
+    page_number = 1
+
+    normalized_extra_params = {
+        key: normalize_filter_value(value)
+        for key, value in (extra_params or {}).items()
+        if value is not None
+    }
 
     while True:
-
         params = {
-            "pageSize": 100,
-            "pageNumber": page
+            "pageSize": PAGE_SIZE,
+            "pageNumber": page_number,
+            **normalized_extra_params,
         }
-
-        if extra_params:
-            params.update(extra_params)
 
         data = api_get(endpoint, params)
 
-        if not isinstance(data, list) or not data:
+        if not isinstance(data, list):
+            raise TypeError(
+                f"Expected a list from {endpoint}, "
+                f"but received {type(data).__name__}"
+            )
+
+        if not data:
             break
 
         records.extend(data)
 
-        if len(data) < 100:
+        if len(data) < PAGE_SIZE:
             break
 
-        page += 1
+        page_number += 1
 
     return records
+
+
+# =========================================================
+# General formatting
+# =========================================================
+
+def display_value(value: Any) -> str:
+    if value is None:
+        return "Not specified"
+
+    if isinstance(value, bool):
+        return "true" if value else "false"
+
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+    return str(value)
+
+
+def print_nested(value: Any, indent: int = 4) -> None:
+    """Print an arbitrary JSON-compatible structure recursively."""
+
+    prefix = " " * indent
+
+    if isinstance(value, dict):
+        if not value:
+            print(f"{prefix}{{}}")
+            return
+
+        for key, nested_value in value.items():
+            if isinstance(nested_value, (dict, list)):
+                print(f"{prefix}{key}:")
+
+                print_nested(
+                    nested_value,
+                    indent + 2,
+                )
+            else:
+                print(
+                    f"{prefix}{key}: "
+                    f"{display_value(nested_value)}"
+                )
+
+        return
+
+    if isinstance(value, list):
+        if not value:
+            print(f"{prefix}[]")
+            return
+
+        for index, item in enumerate(value, start=1):
+            if isinstance(item, (dict, list)):
+                print(f"{prefix}- Item {index}:")
+
+                print_nested(
+                    item,
+                    indent + 2,
+                )
+            else:
+                print(f"{prefix}- {display_value(item)}")
+
+        return
+
+    print(f"{prefix}{display_value(value)}")
+
+
+def first_present(
+    record: Dict[str, Any],
+    keys: Iterable[str],
+    default: Any = None,
+) -> Any:
+    for key in keys:
+        value = record.get(key)
+
+        if value not in (None, "", [], {}):
+            return value
+
+    return default
 
 
 # =========================================================
 # Event lookup
 # =========================================================
 
-event_cache = {}
+event_cache: Dict[str, str] = {}
 
-def get_event_name(event_version_id):
 
+def get_event_name(event_version_id: str) -> str:
     if event_version_id in event_cache:
         return event_cache[event_version_id]
 
     try:
-
         version = api_get(
             f"eventVersions/{event_version_id}"
         )
 
+        if not isinstance(version, dict):
+            return event_version_id
+
         event_id = version.get("eventId")
 
         if event_id:
-
             event = api_get(f"events/{event_id}")
 
-            event_name = event.get("name", event_id)
-
+            if isinstance(event, dict):
+                event_name = event.get("name", event_id)
+            else:
+                event_name = event_id
         else:
-            event_name = version.get("name", event_version_id)
+            event_name = version.get(
+                "name",
+                event_version_id,
+            )
 
-        event_cache[event_version_id] = event_name
+        event_cache[event_version_id] = str(event_name)
 
-        return event_name
+        return str(event_name)
 
-    except requests.RequestException:
+    except requests.RequestException as error:
+        print(
+            f"  - Warning: could not resolve event "
+            f"{event_version_id}: {error}"
+        )
+
         return event_version_id
 
 
 # =========================================================
-# Extract subscription values
+# Subscription extraction
 # =========================================================
 
-def subscription_value(subscription):
-
+def subscription_value(subscription: Any) -> str:
     if isinstance(subscription, str):
         return subscription
 
     if isinstance(subscription, dict):
-
-        # Check common topic/address representations
         for key in (
             "topic",
             "topicName",
             "subscription",
-            "name"
+            "name",
         ):
+            value = subscription.get(key)
 
-            if subscription.get(key):
-                return str(subscription[key])
+            if value:
+                return str(value)
 
         address = subscription.get("address")
 
         if isinstance(address, dict):
-
             levels = address.get("addressLevels", [])
 
             if levels:
-
-                return "/".join(
-                    level.get("name", "")
+                names = [
+                    str(level.get("name", ""))
                     for level in levels
-                )
+                    if isinstance(level, dict)
+                    and level.get("name")
+                ]
+
+                if names:
+                    return "/".join(names)
 
         if isinstance(address, str):
             return address
 
-        # Preserve unknown subscription structure
-        return json.dumps(subscription)
+        return json.dumps(
+            subscription,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
 
     return str(subscription)
 
 
 # =========================================================
-# Fetch RDP & Queue Binding Configurations
+# RDP configuration
 # =========================================================
 
-def get_rdp_configs(version_id):
+RDP_ENDPOINT = (
+    "designer/configuration/solaceRestDeliveryPoints"
+)
+
+
+def get_rdp_configurations(
+    application_version_id: str,
+) -> List[Dict[str, Any]]:
     """
-    Retrieves RDP configurations and RDP queue binding configurations
-    for a given applicationVersionId.
+    Get RDP runtime configurations belonging to an application version.
+
+    The API defines entityIds as designer entity identifiers. For this
+    endpoint, the application version ID is used to retrieve configurations
+    for that version.
     """
-    rdps = []
-    queue_bindings = []
 
-    try:
-        rdps = get_all(
-            "designer/configuration/solaceRestDeliveryPoints",
-            {"applicationVersionIds": version_id}
-        )
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code in (403, 404):
-            print("  [Info] RDP endpoint inaccessible or not found for this version.")
-        else:
-            raise
-
-    try:
-        queue_bindings = get_all(
-            "designer/configuration/solaceRestDeliveryPointQueueBindings",
-            {"applicationVersionIds": version_id}
-        )
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code not in (403, 404):
-            raise
-
-    return rdps, queue_bindings
+    return get_all(
+        RDP_ENDPOINT,
+        {"entityIds": application_version_id},
+    )
 
 
-def print_rdp_details(version_id):
-    rdps, queue_bindings = get_rdp_configs(version_id)
+def print_rdp_configuration(
+    configuration: Dict[str, Any],
+    position: int,
+) -> None:
+    """
+    Print an RDP configuration without assuming a fixed schema.
 
-    print("\nRDP Configuration Details:")
+    This is deliberate because the endpoint is beta and RDP settings vary
+    by destination type.
+    """
 
-    if not rdps and not queue_bindings:
-        print("  No RDP configurations found")
+    rdp_name = first_present(
+        configuration,
+        (
+            "name",
+            "rdpName",
+            "restDeliveryPointName",
+            "displayName",
+        ),
+        default=f"RDP configuration {position}",
+    )
+
+    destination_type = first_present(
+        configuration,
+        (
+            "destinationType",
+            "rdpDestinationType",
+            "type",
+        ),
+        default="Not specified",
+    )
+
+    event_broker_id = first_present(
+        configuration,
+        (
+            "eventBrokerId",
+            "messagingServiceId",
+        ),
+        default="Not specified",
+    )
+
+    client_profile = first_present(
+        configuration,
+        (
+            "clientProfileName",
+            "clientProfile",
+        ),
+        default="Not specified",
+    )
+
+    print(f"\n  RDP Name              : {rdp_name}")
+    print(f"  Destination Type      : {display_value(destination_type)}")
+    print(f"  Event Broker ID       : {display_value(event_broker_id)}")
+    print(f"  Client Profile        : {display_value(client_profile)}")
+
+    # Print common nested sections first when they are present.
+    common_sections = (
+        "queueBindings",
+        "restConsumers",
+        "queueConfiguration",
+        "connectionDetails",
+        "authentication",
+        "requestHeaders",
+    )
+
+    printed_sections = set()
+
+    for section_name in common_sections:
+        section = configuration.get(section_name)
+
+        if section not in (None, "", [], {}):
+            readable_name = (
+                section_name
+                .replace("Configuration", " Configuration")
+                .replace("connectionDetails", "Connection Details")
+                .replace("queueBindings", "Queue Bindings")
+                .replace("restConsumers", "REST Consumers")
+                .replace("authentication", "Authentication")
+                .replace("requestHeaders", "Request Headers")
+            )
+
+            print(f"\n  {readable_name}:")
+
+            print_nested(
+                section,
+                indent=4,
+            )
+
+            printed_sections.add(section_name)
+
+    # Preserve every property returned by the beta API, including new or
+    # destination-specific fields not yet known to this script.
+    remaining_fields = {
+        key: value
+        for key, value in configuration.items()
+        if key not in printed_sections
+    }
+
+    print("\n  Complete RDP Configuration:")
+
+    print_nested(
+        remaining_fields,
+        indent=4,
+    )
+
+    print("\n  Raw RDP JSON:")
+
+    raw_json = json.dumps(
+        configuration,
+        indent=4,
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+
+    for line in raw_json.splitlines():
+        print(f"    {line}")
+
+
+# =========================================================
+# Report functions
+# =========================================================
+
+def print_events(
+    title: str,
+    event_version_ids: Any,
+) -> None:
+    print(f"\n{title}:")
+
+    if not isinstance(event_version_ids, list):
+        print("  No events")
         return
 
-    for rdp in rdps:
-        rdp_id = rdp.get("id", "Unknown")
-        rdp_name = rdp.get("name") or rdp.get("value", {}).get("restDeliveryPointName", "Unknown")
-        config_type = rdp.get("configurationTypeId", "Standard RDP")
-        config_value = rdp.get("value", {})
+    if not event_version_ids:
+        print("  No events")
+        return
 
-        print(f"\n  RDP ID            : {rdp_id}")
-        print(f"  RDP Name          : {rdp_name}")
-        print(f"  Config Type       : {config_type}")
+    for event_version_id in event_version_ids:
+        print(
+            "  -",
+            get_event_name(str(event_version_id)),
+        )
 
-        if config_value:
-            print("  RDP Settings:")
-            for k, v in config_value.items():
-                formatted_val = json.dumps(v) if isinstance(v, (dict, list)) else v
-                print(f"    - {k}: {formatted_val}")
 
-    if queue_bindings:
-        print("\n  RDP Queue Bindings:")
-        for qb in queue_bindings:
-            qb_id = qb.get("id", "Unknown")
-            consumer_id = qb.get("consumerId", "Unknown")
-            qb_value = qb.get("value", {})
+def print_consumers(
+    application_version_id: str,
+) -> None:
+    consumers = get_all(
+        "consumers",
+        {
+            "applicationVersionIds":
+                application_version_id
+        },
+    )
 
-            print(f"\n    Binding ID      : {qb_id}")
-            print(f"    Consumer ID     : {consumer_id}")
-            if qb_value:
-                for k, v in qb_value.items():
-                    formatted_val = json.dumps(v) if isinstance(v, (dict, list)) else v
-                    print(f"      - {k}: {formatted_val}")
+    print("\nQueue / Consumer Details:")
+
+    if not consumers:
+        print("  No consumers found")
+        return
+
+    for consumer in consumers:
+        consumer_name = consumer.get(
+            "name",
+            "Unknown",
+        )
+
+        consumer_type = consumer.get(
+            "consumerType",
+            "Unknown",
+        )
+
+        print(
+            "\n  Queue / Consumer Name :",
+            consumer_name,
+        )
+
+        print(
+            "  Consumer Type         :",
+            consumer_type,
+        )
+
+        subscriptions = consumer.get(
+            "subscriptions",
+            [],
+        )
+
+        print("  Queue Subscriptions:")
+
+        if subscriptions:
+            for subscription in subscriptions:
+                print(
+                    "    -",
+                    subscription_value(subscription),
+                )
+        else:
+            print("    No subscriptions found")
+
+
+def print_rdp_configurations(
+    application_version_id: str,
+) -> None:
+    print("\nRDP Runtime Configuration:")
+
+    try:
+        configurations = get_rdp_configurations(
+            application_version_id
+        )
+    except requests.HTTPError as error:
+        status_code = (
+            error.response.status_code
+            if error.response is not None
+            else None
+        )
+
+        if status_code in (403, 404):
+            print(
+                "  RDP configuration could not be read. "
+                "Verify that the token has "
+                "'event_designer:access' and that this "
+                "Event Portal tenant supports the beta RDP "
+                "configuration endpoint."
+            )
+        else:
+            print(f"  Unable to read RDP configuration: {error}")
+
+        return
+
+    if not configurations:
+        print(
+            "  No RDP configurations found for this "
+            "application version"
+        )
+        return
+
+    for position, configuration in enumerate(
+        configurations,
+        start=1,
+    ):
+        if not isinstance(configuration, dict):
+            print(
+                f"\n  RDP configuration {position}: "
+                f"{display_value(configuration)}"
+            )
+            continue
+
+        print_rdp_configuration(
+            configuration,
+            position,
+        )
 
 
 # =========================================================
 # Main
 # =========================================================
 
-def main():
+def main() -> None:
+    print(
+        "\n========== SOLACE EVENT PORTAL "
+        "APPLICATION REPORT ==========\n"
+    )
 
-    print("\n========== SOLACE EVENT PORTAL APPLICATION REPORT ==========\n")
-
-    # 1. Application Domains
     domains = get_all("applicationDomains")
 
     domain_map = {
-        d.get("id"): d.get("name")
-        for d in domains
+        domain.get("id"): domain.get("name", "Unknown")
+        for domain in domains
     }
 
-    # 2. Applications
     applications = get_all("applications")
 
     print("Total Application Domains:", len(domains))
     print("Total Applications:", len(applications))
-
     print("\n" + "=" * 110)
 
-    # 3. Process each application
-    for app in applications:
+    for application in applications:
+        application_id = application.get("id")
+        application_name = application.get(
+            "name",
+            "Unknown",
+        )
 
-        app_id = app.get("id")
-        app_name = app.get("name")
-        domain_id = app.get("applicationDomainId")
+        domain_id = application.get(
+            "applicationDomainId"
+        )
 
-        domain_name = domain_map.get(domain_id, "Unknown")
+        domain_name = domain_map.get(
+            domain_id,
+            "Unknown",
+        )
 
         print("\nDomain Name      :", domain_name)
-        print("Application Name :", app_name)
+        print("Application Name :", application_name)
+        print("Application ID   :", application_id)
 
-        # -------------------------------------------------
-        # 4. Read Application Versions
-        # -------------------------------------------------
+        if not application_id:
+            print("Version          : Application ID missing")
+            print("=" * 110)
+            continue
 
         versions = get_all(
             "applicationVersions",
-            {"applicationIds": app_id}
+            {"applicationIds": application_id},
         )
 
         if not versions:
@@ -279,104 +666,47 @@ def main():
             continue
 
         for version in versions:
-
             version_id = version.get("id")
-            version_number = version.get("version", "Unknown")
+            version_number = version.get(
+                "version",
+                "Unknown",
+            )
 
             print("\nVersion          :", version_number)
             print("Version ID       :", version_id)
 
-            # -------------------------------------------------
-            # 5. Published Events
-            # -------------------------------------------------
-
-            produced_ids = version.get(
-                "declaredProducedEventVersionIds", []
+            print_events(
+                "Published Events",
+                version.get(
+                    "declaredProducedEventVersionIds",
+                    [],
+                ),
             )
 
-            print("\nPublished Events:")
+            print_events(
+                "Consumed Events",
+                version.get(
+                    "declaredConsumedEventVersionIds",
+                    [],
+                ),
+            )
 
-            if produced_ids:
-
-                for event_id in produced_ids:
-                    print("  -", get_event_name(event_id))
-
+            if version_id:
+                print_consumers(version_id)
+                print_rdp_configurations(version_id)
             else:
-                print("  No published events")
+                print("\nQueue / Consumer Details:")
+                print("  Version ID is missing")
 
-            # -------------------------------------------------
-            # 6. Consumed Events
-            # -------------------------------------------------
+                print("\nRDP Runtime Configuration:")
+                print("  Version ID is missing")
 
-            consumed_ids = version.get(
-                "declaredConsumedEventVersionIds", []
-            )
+            print("\n" + "-" * 110)
 
-            print("\nConsumed Events:")
+    print(
+        "\n========== EXTRACTION COMPLETED ==========\n"
+    )
 
-            if consumed_ids:
-
-                for event_id in consumed_ids:
-                    print("  -", get_event_name(event_id))
-
-            else:
-                print("  No consumed events")
-
-            # -------------------------------------------------
-            # 7. Read Consumers / Queue Information
-            # -------------------------------------------------
-
-            consumers = get_all(
-                "consumers",
-                {"applicationVersionIds": version_id}
-            )
-
-            print("\nQueue / Consumer Details:")
-
-            if not consumers:
-                print("  No consumers found")
-
-            for consumer in consumers:
-
-                consumer_name = consumer.get(
-                    "name", "Unknown"
-                )
-
-                consumer_type = consumer.get(
-                    "consumerType", "Unknown"
-                )
-
-                print("\n  Queue / Consumer Name :", consumer_name)
-                print("  Consumer Type         :", consumer_type)
-
-                # -------------------------------------------------
-                # 8. Queue Subscriptions
-                # -------------------------------------------------
-
-                subscriptions = consumer.get(
-                    "subscriptions", []
-                )
-
-                print("  Queue Subscriptions:")
-
-                if subscriptions:
-
-                    for sub in subscriptions:
-
-                        print(
-                            "    -",
-                            subscription_value(sub)
-                        )
-
-                else: 
-                    
-                       print("    No subscriptions found")
-# -------------------------------------------------
-# 9. RDP Configuration Details
-# -------------------------------------------------
-print_rdp_details(version_id)
-print("\n" + "-" * 110)
-print("\n========== EXTRACTION COMPLETED ==========\n")
 
 # =========================================================
 # Execute
@@ -386,8 +716,23 @@ if __name__ == "__main__":
     try:
         main()
 
+    except KeyboardInterrupt:
+        print("\nExecution cancelled.", file=sys.stderr)
+        sys.exit(130)
+
     except requests.RequestException as error:
-        print("\nSolace API Error:", error)
+        print(
+            f"\nSolace API Error: {error}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     except Exception as error:
-        print("\nExecution Error:", error)
+        print(
+            f"\nExecution Error: {error}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    finally:
+        session.close()
