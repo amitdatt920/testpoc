@@ -23,7 +23,7 @@
                 "maxRedeliveryCount": 4
             },
             {
-                "queueName": "q-onenav-petc-spropr-prc-sourcing2",
+                "queueName": "q-onenav-petc-spropr-prc-sourcing",
                 "deadMsgQueue": "dmq-onenav-petc-spropr-prc-sourcing",
                 "owner": "#rdp/azure-petc",
                 "permission": "no-access",
@@ -58,6 +58,7 @@
             {
                 "restDeliveryPointName": "azure-petccppp",
                 "restConsumerName": "azure-petccppp",
+                "remotePort": "www.xyz.com",
                 "remotePort": 443,
                 "httpMethod": "post",
                 "tlsEnabled": true,
