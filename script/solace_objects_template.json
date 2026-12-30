@@ -1,0 +1,96 @@
+{
+    "ClientProfile": {
+        "Create": {
+            "name": "<client_proifle_name>",
+            "allowGuaranteedMsgSendEnabled": true,
+            "allowGuaranteedMsgReceiveEnabled": true,
+            "compressionEnabled": true,
+            "replicationAllowClientConnectWhenStandbyEnabled": false,
+            "allowTransactedSessionsEnabled": true,
+            "allowBridgeConnectionsEnabled": true,
+            "allowGuaranteedEndpointCreateEnabled": true,
+            "allowSharedSubscriptionsEnabled": false,
+            "tlsAllowDowngradeToPlainTextEnabled": false
+        }
+    },
+    "Queue": {
+        "create": [
+            {
+                "queueName": "<dmq-name>",
+                "owner": "#rdp/<rdp-name>",
+                "permission": "consume",
+                "egressEnabled": true
+            },
+            {
+                "queueName": "<queue-name>",
+                "owner": "#rdp/<rdp-name>",
+                "permission": "no-access",
+                "egressEnabled": true,
+                "accessType": "exclusive",
+                "maxRedeliveryCount": 4,
+                "deadMsgQueue": "<dmq-name>"
+            }
+        ]
+    },
+    "Subscription": {
+              "create": [
+            {
+                "queueName": "<queue-name>",
+                "SUBSCRIPTION_LIST": [
+                    "<topic-sbscription1>",
+                    "<topic-sbscription2>"
+                ]
+            }
+        ]
+    },
+    "RDP": {
+        "create": [
+            {
+                "clientProfileName": "<client_proifle_name>",
+                "enabled": true,
+                "restDeliveryPointName": "<rdp-name>",
+                "service": "REST",
+                "vendor": "custom"
+            }
+        ]
+    },
+    "RestConsumer": {
+        "create": [
+            {
+                "restDeliveryPointName": "<rdp-name>",
+                "restConsumerName": "<rdp-name>",
+                "remoteHost": "<rdp-host>",
+                "remotePort": 443,
+                "httpMethod": "post",
+                "tlsEnabled": true,
+                "outgoingConnectionCount": 10,
+                "authenticationScheme": "oauth-client",
+                "authenticationOauthClientId": "<client_id>",
+                "authenticationOauthClientScope": "<scope>",
+                "authenticationOauthClientSecret": "<secret>",
+                "authenticationOauthClientTokenEndpoint": "<token-end-point>"
+            }
+        ]
+    },
+    "RDP_Queue_Binding": {
+        "create": [
+            {
+                "restDeliveryPointName": "<rdp-name>",
+                "queueBindingName": "<queue-name>",
+                "postRequestTarget": "<post_request_target>",
+                "requestTargetEvaluation": "substitution-expressions"
+            }
+        ]
+    },
+    "RDP_Queue_Binding_Request_Headers": {
+        "create": [
+            {
+                "restDeliveryPointName": "<rdp-name>",
+                "queueBindingName": "<queue-nmae>",
+                "protected": false,
+                "headerName": "Content-Type",
+                "headerValue": "application/json"
+            }
+        ]
+    }
+}
