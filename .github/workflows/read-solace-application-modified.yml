@@ -36,7 +36,7 @@ jobs:
           APPLICATION_NAME: ${{ inputs.application_name }}
         run: |
           echo "Reading Solace Application: $APPLICATION_NAME"
-          python python/read_list_app_user_input.py
+          python python/read_list_app_dynamic_json.py
 
       # Step 5: Upload Generated Reports
       # - name: Upload Application Details
