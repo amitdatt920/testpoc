@@ -10,7 +10,7 @@ on:
     branches:
       - main
     paths:
-      - 'python/read_list_app.py'
+      - 'python/read_list_app_modified.py'
       - '.github/workflows/read_solace_applications.yml'
 
 jobs:
