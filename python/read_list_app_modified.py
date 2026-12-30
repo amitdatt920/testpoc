@@ -1,3 +1,4 @@
+python
 import os
 import requests
 import json
@@ -368,4 +369,27 @@ def main():
                             subscription_value(sub)
                         )
 
-                else:
+                else: 
+                print("    No subscriptions found")
+# -------------------------------------------------
+# 9. RDP Configuration Details
+# -------------------------------------------------
+print_rdp_details(version_id)
+print("\n" + "-" * 110)
+print("\n========== EXTRACTION COMPLETED ==========\n")
+
+=========================================================
+
+
+Execute
+
+
+=========================================================
+
+if name == "main":
+try:
+main()
+except requests.RequestException as error:
+print("\nSolace API Error:", error)
+except Exception as error:
+print("\nExecution Error:", error)
