@@ -10,7 +10,7 @@ on:
     branches:
       - main
     paths:
-      - 'python/read_list_app_modified.py'
+      - 'python/read_list_app_modified_add.py'
       - '.github/workflows/read_solace_applications.yml'
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
         env:
           SOLACE_EVENT_PORTAL_TOKEN: ${{ secrets.SOLACE_EVENT_PORTAL_TOKEN }}
         run: |
-          python python/read_list_app_modified.py
+          python python/read_list_app_modified_add.py
 
       # Step 5: Upload Generated JSON and CSV
       - name: Upload Application Details
