@@ -1,6 +1,8 @@
 {
     "ClientProfile": {
-        "Create": {}
+        "Create": {
+            "name": "azureis-cp"
+        }
     },
     "Queue": {
         "create": [
