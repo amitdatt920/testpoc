@@ -366,6 +366,11 @@ QUEUE_BINDING_ENDPOINT = (
     "solaceRestDeliveryPointQueueBindings"
 )
 
+CLIENT_PROFILE_NAME_ENDPOINT = (
+    "designer/configuration/solaceClientProfileNames"
+)
+
+
 
 def get_rdp_configurations(
     application_version_id: str,
@@ -384,6 +389,7 @@ def get_rdp_configurations(
     )
 
 
+
 def print_rdp_configuration(
     configuration: Dict[str, Any],
     position: int,
@@ -394,6 +400,19 @@ def print_rdp_configuration(
     This is deliberate because the endpoint is beta and RDP settings vary
     by destination type.
     """
+
+     def get_client_profile_name_configurations(
+    application_version_id: str,
+) -> List[Dict[str, Any]]:
+    """
+    Retrieve Client Profile Name configurations associated
+    with an application version.
+    """
+
+    return get_all(
+        CLIENT_PROFILE_NAME_ENDPOINT,
+        {"entityIds": application_version_id},
+    )
 
     rdp_name = first_present(
         configuration,
@@ -438,6 +457,104 @@ def print_rdp_configuration(
     print(f"  Destination Type      : {display_value(destination_type)}")
     print(f"  Event Broker ID       : {display_value(event_broker_id)}")
     print(f"  Client Profile        : {display_value(client_profile)}")
+
+  def build_client_profile(
+    rdp_configurations: List[Dict[str, Any]],
+    profile_name_configurations: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+
+    profile_names = set()
+
+    # -----------------------------------------------------
+    # First: Extract from Client Profile Name configurations
+    # -----------------------------------------------------
+
+    for configuration in profile_name_configurations:
+
+        value = configuration.get("value", {})
+
+        if isinstance(value, str):
+            profile_name = value
+
+        elif isinstance(value, dict):
+            profile_name = get_value(
+                value,
+                (
+                    "clientProfileName",
+                    "profileName",
+                    "clientProfile",
+                    "name",
+                )
+            )
+
+        else:
+            profile_name = None
+
+        # Also check direct fields in the API response.
+        if not profile_name:
+            profile_name = get_value(
+                configuration,
+                (
+                    "clientProfileName",
+                    "profileName",
+                    "clientProfile",
+                )
+            )
+
+        if isinstance(profile_name, dict):
+            profile_name = get_value(
+                profile_name,
+                ("name",)
+            )
+
+        if profile_name:
+            profile_names.add(str(profile_name).strip())
+
+    # -----------------------------------------------------
+    # Second: Fallback to RDP configurations
+    # -----------------------------------------------------
+
+    if not profile_names:
+
+        for configuration in rdp_configurations:
+
+            profile_name = get_value(
+                configuration,
+                (
+                    "clientProfileName",
+                    "clientProfile",
+                )
+            )
+
+            if isinstance(profile_name, dict):
+                profile_name = get_value(
+                    profile_name,
+                    ("name",)
+                )
+
+            if profile_name:
+                profile_names.add(str(profile_name).strip())
+
+    # -----------------------------------------------------
+    # Generate deployment object
+    # -----------------------------------------------------
+
+    if len(profile_names) == 1:
+        return {
+            "Create": {
+                "name": next(iter(profile_names))
+            }
+        }
+
+    if len(profile_names) > 1:
+        print(
+            "WARNING: Multiple Client Profile Names found:",
+            sorted(profile_names)
+        )
+
+    return {
+        "Create": {}
+    } 
 
     # Print common nested sections first when they are present.
     common_sections = (
@@ -1189,6 +1306,7 @@ def build_deployment_json(
     consumers: List[Dict[str, Any]],
     rdp_configurations: List[Dict[str, Any]],
     queue_bindings: List[Dict[str, Any]],
+    profile_name_configurations: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
 
     deployment = {
@@ -1226,9 +1344,10 @@ def build_deployment_json(
     # Client Profile
     # -----------------------------------------------------
 
-    deployment["ClientProfile"] = build_client_profile(
-        rdp_configurations
-    )
+   deployment["ClientProfile"] = build_client_profile(
+    rdp_configurations,
+    profile_name_configurations,
+)
 
     # -----------------------------------------------------
     # Queue and Subscription
@@ -1476,6 +1595,7 @@ def main() -> None:
     all_consumers = []
     all_rdp_configurations = []
     all_queue_bindings = []
+    all_client_profile_name_configurations = []
 
     for version in versions:
 
@@ -1613,6 +1733,33 @@ def main() -> None:
     output_file = save_deployment_json(
         application_name,
         deployment_json
+    )
+    # ---------------------------------------------
+# Client Profile Name Configuration
+# ---------------------------------------------
+
+try:
+
+    profile_name_configurations = (
+        get_client_profile_name_configurations(
+            version_id
+        )
+    )
+
+    all_client_profile_name_configurations.extend(
+        profile_name_configurations
+    )
+
+    print(
+        "Client Profile Name Configurations:",
+        len(profile_name_configurations)
+    )
+
+except requests.RequestException as error:
+
+    print(
+        "WARNING: Client Profile Name retrieval failed:",
+        error
     )
 
     # -----------------------------------------------------
