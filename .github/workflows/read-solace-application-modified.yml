@@ -1,3 +1,4 @@
+
 name: Read Solace Application Details
 
 on:
@@ -7,6 +8,10 @@ on:
         description: 'Enter the Solace Event Portal Application Name'
         required: true
         type: string
+
+# Required to commit generated JSON to the repository
+permissions:
+  contents: write
 
 jobs:
   read-solace-application:
@@ -38,24 +43,42 @@ jobs:
           echo "Reading Solace Application: $APPLICATION_NAME"
           python python/read_list_app_dynamic_json.py
 
-      # Step 5: Upload Generated Reports
-      # - name: Upload Application Details
-       #  if: always()
-        # uses: actions/upload-artifact@v4
-        # with:
-         #  name: solace-application-details
-          # path: |
-           #  solace_application_details.json
-           #  solace_application_details.csv
-          # if-no-files-found: warn
-          # retention-days: 30
-      
-      # Step 5: Upload Generated Deployment JSON
+      # Step 5: Verify Generated JSON
+      - name: Verify Generated Deployment JSON
+        run: |
+          if [ ! -f "scripts/test_script.json" ]; then
+            echo "ERROR: scripts/test_script.json was not generated."
+            exit 1
+          fi
+
+          echo "Generated JSON file successfully:"
+          ls -lh scripts/test_script.json
+
+          python -m json.tool scripts/test_script.json > /dev/null
+          echo "JSON validation successful."
+
+      # Step 6: Commit Generated JSON to GitHub Repository
+      - name: Commit Generated Deployment JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add scripts/test_script.json
+
+          if git diff --cached --quiet; then
+            echo "No changes detected in test_script.json"
+          else
+            git commit -m "Update Solace deployment JSON"
+            git push
+            echo "Deployment JSON committed successfully."
+          fi
+
+      # Step 7: Upload Generated Deployment JSON as Artifact
       - name: Upload Solace Deployment JSON
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: solace-deployment-${{ inputs.application_name }}
-          path: script/solace_objects_*.json
+          path: scripts/test_script.json
           if-no-files-found: warn
           retention-days: 30
