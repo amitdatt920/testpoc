@@ -1,0 +1,34 @@
+{
+    "ClientProfile": {
+        "Create": {}
+    },
+    "Queue": {
+        "create": [
+            {
+                "queueName": "q-test-consumer"
+            }
+        ]
+    },
+    "Subscription": {
+        "create": [
+            {
+                "queueName": "q-test-consumer",
+                "SUBSCRIPTION_LIST": [
+                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"wmle89rq9ne\"}], \"id\": \"kce6n4xn43o\", \"subscriptionType\": \"topic\", \"value\": \"test/event/myself/testevent\"}"
+                ]
+            }
+        ]
+    },
+    "RDP": {
+        "create": []
+    },
+    "RestConsumer": {
+        "create": []
+    },
+    "RDP_Queue_Binding": {
+        "create": []
+    },
+    "RDP_Queue_Binding_Request_Headers": {
+        "create": []
+    }
+}
