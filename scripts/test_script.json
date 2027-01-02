@@ -1,16 +1,77 @@
 {
-    "ClientProfile": {
-        "Create": {
-            "name": "azureis-cp"
-        }
+    "clientProfile": {
+        "create": [
+            {
+                "name": "azureis-cp",
+                "allowGuaranteedMsgSendEnabled": true,
+                "allowGuaranteedMsgReceiveEnabled": true,
+                "compressionEnabled": true,
+                "replicationAllowClientConnectWhenStandbyEnabled": false,
+                "allowTransactedSessionsEnabled": true,
+                "allowBridgeConnectionsEnabled": true,
+                "allowGuaranteedEndpointCreateEnabled": true,
+                "allowSharedSubscriptionsEnabled": false
+            }
+        ]
+    },
+    "RDP": {
+        "create": [
+            {
+                "clientProfileName": "azureis-cp",
+                "enabled": true,
+                "restDeliveryPointName": "myapp-test"
+            }
+        ]
+    },
+    "RestConsumer": {
+        "create": [
+            {
+                "restDeliveryPointName": "myapp-test",
+                "restConsumerName": "myapp-test",
+                "remoteHost": "www.abcd.com",
+                "remotePort": 443,
+                "httpMethod": "post",
+                "tlsEnabled": true,
+                "authenticationScheme": "oauth-client",
+                "authenticationOauthClientId": "abcdxyz1234",
+                "authenticationOauthClientScope": "test",
+                "authenticationOauthClientSecret": "{authenticationOauthClientSecret}",
+                "authenticationOauthClientTokenEndpoint": "https://test.com:9443",
+                "outgoingConnectionCount": 10
+            }
+        ]
     },
     "Queue": {
         "create": [
             {
-                "queueName": "q-test-another"
+                "queueName": "dmq-test-another",
+                "owner": "#rdp/myapp-test",
+                "permission": "consume",
+                "egressEnabled": true
             },
             {
-                "queueName": "q-test-consumer"
+                "queueName": "q-test-another",
+                "deadMsgQueue": "dmq-test-another",
+                "owner": "#rdp/myapp-test",
+                "permission": "no-access",
+                "egressEnabled": true,
+                "accessType": "exclusive",
+                "maxRedeliveryCount": 4
+            },
+            {
+                "queueName": "dmq-test-consumer",
+                "owner": "#rdp/myapp-test",
+                "permission": "consume",
+                "egressEnabled": true
+            },
+            {
+                "queueName": "q-test-consumer",
+                "deadMsgQueue": "dmq-test-consumer",
+                "owner": "#rdp/myapp-test",
+                "permission": "no-access",
+                "egressEnabled": true,
+                "accessType": "exclusive",
+                "maxRedeliveryCount": 4
             }
         ]
     },
@@ -19,28 +80,66 @@
             {
                 "queueName": "q-test-another",
                 "SUBSCRIPTION_LIST": [
-                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"h0golnvghvv\"}], \"id\": \"0dabp9wcemc\", \"subscriptionType\": \"topic\", \"value\": \"test/event/type/another\"}"
+                    {
+                        "subscriptionType": "topic",
+                        "value": "test/event/type/another"
+                    }
                 ]
             },
             {
                 "queueName": "q-test-consumer",
                 "SUBSCRIPTION_LIST": [
-                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"wmle89rq9ne\"}], \"id\": \"kce6n4xn43o\", \"subscriptionType\": \"topic\", \"value\": \"test/event/myself/testevent\"}",
-                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"h0golnvghvv\"}], \"id\": \"19zuy3lpvw7\", \"subscriptionType\": \"topic\", \"value\": \"test/event/type/another\"}"
+                    {
+                        "subscriptionType": "topic",
+                        "value": "test/event/myself/testevent"
+                    },
+                    {
+                        "subscriptionType": "topic",
+                        "value": "test/event/type/another"
+                    }
                 ]
             }
         ]
     },
-    "RDP": {
-        "create": []
-    },
-    "RestConsumer": {
-        "create": []
-    },
     "RDP_Queue_Binding": {
-        "create": []
+        "create": [
+            {
+                "restDeliveryPointName": "myapp-test",
+                "queueBindingName": "q-test-another",
+                "postRequestTarget": "/test/target",
+                "requestTargetEvaluation": "none"
+            },
+            {
+                "restDeliveryPointName": "myapp-test",
+                "queueBindingName": "q-test-consumer",
+                "postRequestTarget": "/apac-omp-spl/${topic(10)}/${userPropertyAsString(\\\"partner\\\")}_${now()}.json",
+                "requestTargetEvaluation": "substitution-expressions"
+            }
+        ]
     },
     "RDP_Queue_Binding_Request_Headers": {
-        "create": []
+        "create": [
+            {
+                "restDeliveryPointName": "myapp-test",
+                "queueBindingName": "q-test-another",
+                "protected": false,
+                "headerName": "Content-Type",
+                "headerValue": "application/json"
+            },
+            {
+                "restDeliveryPointName": "myapp-test",
+                "queueBindingName": "q-test-consumer",
+                "protected": false,
+                "headerName": "x-ms-blob-type",
+                "headerValue": "BlockBlob"
+            },
+            {
+                "restDeliveryPointName": "myapp-test",
+                "queueBindingName": "q-test-consumer",
+                "protected": false,
+                "headerName": "Content-Type",
+                "headerValue": "application/json"
+            }
+        ]
     }
 }
