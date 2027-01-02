@@ -319,6 +319,7 @@ def subscription_value(subscription: Any) -> str:
             "topicName",
             "subscription",
             "name",
+            "value",
         ):
             value = subscription.get(key)
 
@@ -918,67 +919,59 @@ def build_subscription_object(
 
 
 # ---------------------------------------------------------
+# Configuration normalization helpers
+# ---------------------------------------------------------
+
+def config_payload(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the resolved configuration payload, falling back to value."""
+    if not isinstance(record, dict):
+        return {}
+    for key in ("resolvedValue", "value"):
+        payload = record.get(key)
+        if isinstance(payload, dict) and payload:
+            return payload
+    return record
+
+
+def nested_config(record: Dict[str, Any], *keys: str) -> Dict[str, Any]:
+    """Find a named nested configuration in resolvedValue/value or record."""
+    payload = config_payload(record)
+    for source in (payload, record):
+        for key in keys:
+            value = source.get(key) if isinstance(source, dict) else None
+            if isinstance(value, dict):
+                return value
+    return {}
+
+
+def rdp_name_from_config(record: Dict[str, Any]) -> Optional[str]:
+    payload = config_payload(record)
+    rdp_config = nested_config(record, "restDeliveryPointConfiguration")
+    name = get_value(rdp_config, ("restDeliveryPointName", "name"))
+    if not name:
+        name = get_value(payload, ("restDeliveryPointName", "rdpName"))
+    if not name:
+        name = get_value(record, ("restDeliveryPointName", "rdpName", "identifier"))
+    return str(name) if name else None
+
+
+# ---------------------------------------------------------
 # Client Profile mapping
 # ---------------------------------------------------------
 
 def extract_client_profile_names(record: Any) -> List[str]:
-    """Extract profile names from the Client Profile Name API response.
-
-    The configuration endpoint may wrap its value in a nested object.
-    Only recognised profile-related properties are considered, avoiding
-    accidental use of unrelated entity names.
-    """
-
     names: List[str] = []
-    profile_keys = (
-        "clientProfileName",
-        "profileName",
-        "clientProfile",
-        "clientProfileNames",
-    )
-    containers = (
-        "value",
-        "configuration",
-        "config",
-        "accessControl",
-        "accessControlConfiguration",
-        "clientProfileName",
-        "clientProfile",
-    )
-
-    def add_value(value: Any) -> None:
-        if isinstance(value, str):
-            cleaned = value.strip()
-            if cleaned and cleaned not in names:
-                names.append(cleaned)
-        elif isinstance(value, dict):
-            direct_name = get_value(value, ("name", "value"))
-            if isinstance(direct_name, str):
-                add_value(direct_name)
-            else:
-                scan(value)
-        elif isinstance(value, list):
-            for item in value:
-                add_value(item)
-
-    def scan(obj: Any) -> None:
-        if isinstance(obj, list):
-            for item in obj:
-                scan(item)
-            return
-        if not isinstance(obj, dict):
-            return
-
-        for key in profile_keys:
-            if key in obj:
-                add_value(obj[key])
-
-        for key in containers:
-            nested = obj.get(key)
-            if isinstance(nested, (dict, list)):
-                scan(nested)
-
-    scan(record)
+    if isinstance(record, dict):
+        for candidate in (
+            record.get("identifier"),
+            (record.get("resolvedValue") or {}).get("clientProfileName")
+                if isinstance(record.get("resolvedValue"), dict) else None,
+            (record.get("value") or {}).get("clientProfileName")
+                if isinstance(record.get("value"), dict) else None,
+        ):
+            if isinstance(candidate, str) and candidate.strip():
+                if candidate.strip() not in names:
+                    names.append(candidate.strip())
     return names
 
 
@@ -986,270 +979,200 @@ def build_client_profile(
     rdp_configurations: List[Dict[str, Any]],
     profile_name_configurations: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-
-    profile_names = set()
-
-    # Preferred source: Access Control / Client Profile Name configuration.
+    profile_names = []
     for configuration in profile_name_configurations:
-        for profile_name in extract_client_profile_names(configuration):
-            profile_names.add(profile_name)
+        for name in extract_client_profile_names(configuration):
+            if name not in profile_names:
+                profile_names.append(name)
 
-    # Backward-compatible fallback: RDP configuration response.
     if not profile_names:
         for configuration in rdp_configurations:
-            profile_name = get_value(
-                configuration,
-                ("clientProfileName", "clientProfile"),
-            )
-
-            if isinstance(profile_name, dict):
-                profile_name = get_value(profile_name, ("name", "value"))
-
-            if isinstance(profile_name, str) and profile_name.strip():
-                profile_names.add(profile_name.strip())
-
-    if len(profile_names) == 1:
-        return {"Create": {"name": next(iter(profile_names))}}
+            payload = config_payload(configuration)
+            name = get_value(payload, ("clientProfileName",))
+            if isinstance(name, str) and name.strip() and name not in profile_names:
+                profile_names.append(name.strip())
 
     if len(profile_names) > 1:
-        print(
-            "WARNING: Multiple Client Profile Names were found; "
-            "not selecting one automatically:",
-            sorted(profile_names),
-        )
+        print("WARNING: Multiple Client Profiles found:", profile_names)
 
-    return {"Create": {}}
+    return {
+        "clientProfile": {
+            "create": [
+                {
+                    "name": name,
+                    "allowGuaranteedMsgSendEnabled": True,
+                    "allowGuaranteedMsgReceiveEnabled": True,
+                    "compressionEnabled": True,
+                    "replicationAllowClientConnectWhenStandbyEnabled": False,
+                    "allowTransactedSessionsEnabled": True,
+                    "allowBridgeConnectionsEnabled": True,
+                    "allowGuaranteedEndpointCreateEnabled": True,
+                    "allowSharedSubscriptionsEnabled": False,
+                }
+                for name in profile_names
+            ]
+        }
+    }
 
 
 # ---------------------------------------------------------
-# RDP mapping
+# RDP / REST Consumer mapping
 # ---------------------------------------------------------
 
 def build_rdp_object(
     configuration: Dict[str, Any],
+    client_profile_name: Optional[str],
 ) -> Dict[str, Any]:
+    name = rdp_name_from_config(configuration)
+    if not name:
+        return {}
+    result = {}
+    if client_profile_name:
+        result["clientProfileName"] = client_profile_name
+    result["enabled"] = True
+    result["restDeliveryPointName"] = name
+    return result
 
-    field_mapping = {
-        "clientProfileName": (
-            "clientProfileName",
-        ),
-        "enabled": (
-            "enabled",
-        ),
-        "restDeliveryPointName": (
-            "restDeliveryPointName",
-            "rdpName",
-            "name",
-        ),
-        "service": (
-            "service",
-        ),
-        "vendor": (
-            "vendor",
-        ),
-    }
-
-    return map_available_fields(
-        configuration,
-        field_mapping
-    )
-
-
-# ---------------------------------------------------------
-# REST Consumer mapping
-# ---------------------------------------------------------
 
 def build_rest_consumer_object(
     consumer: Dict[str, Any],
     parent_rdp_name: Optional[str] = None,
 ) -> Dict[str, Any]:
-
-    field_mapping = {
-        "restDeliveryPointName": (
-            "restDeliveryPointName",
-        ),
-        "restConsumerName": (
-            "restConsumerName",
-            "name",
-        ),
-        "remoteHost": (
-            "remoteHost",
-            "host",
-        ),
-        "remotePort": (
-            "remotePort",
-            "port",
-        ),
-        "httpMethod": (
-            "httpMethod",
-        ),
-        "tlsEnabled": (
-            "tlsEnabled",
-        ),
-        "outgoingConnectionCount": (
-            "outgoingConnectionCount",
-        ),
-        "authenticationScheme": (
-            "authenticationScheme",
-        ),
-        "authenticationOauthClientId": (
-            "authenticationOauthClientId",
-        ),
-        "authenticationOauthClientScope": (
-            "authenticationOauthClientScope",
-        ),
-        "authenticationOauthClientSecret": (
-            "authenticationOauthClientSecret",
-        ),
-        "authenticationOauthClientTokenEndpoint": (
-            "authenticationOauthClientTokenEndpoint",
-        ),
+    payload = consumer
+    if isinstance(consumer.get("restConsumerConfiguration"), dict):
+        payload = consumer["restConsumerConfiguration"]
+    result = {
+        "restDeliveryPointName": parent_rdp_name,
     }
+    aliases = {
+        "restConsumerName": ("restConsumerName", "name"),
+        "remoteHost": ("remoteHost", "host"),
+        "remotePort": ("remotePort", "port"),
+        "httpMethod": ("httpMethod",),
+        "tlsEnabled": ("tlsEnabled",),
+        "outgoingConnectionCount": ("outgoingConnectionCount",),
+        "authenticationScheme": ("authenticationScheme",),
+        "authenticationOauthClientId": ("authenticationOauthClientId",),
+        "authenticationOauthClientScope": ("authenticationOauthClientScope",),
+        "authenticationOauthClientSecret": ("authenticationOauthClientSecret",),
+        "authenticationOauthClientTokenEndpoint": ("authenticationOauthClientTokenEndpoint",),
+    }
+    for target, keys in aliases.items():
+        value = get_value(payload, keys)
+        if value is not None:
+            if target == "authenticationOauthClientSecret" and value == "<encrypted>":
+                value = "{authenticationOauthClientSecret}"
+            if target == "httpMethod" and isinstance(value, str):
+                value = value.lower()
+            result[target] = value
 
-    result = map_available_fields(
-        consumer,
-        field_mapping
-    )
-
-    # Use the parent RDP name only when the API explicitly
-    # associates this REST Consumer with that RDP.
-
-    if (
-        parent_rdp_name
-        and "restDeliveryPointName" not in result
-    ):
-        result["restDeliveryPointName"] = parent_rdp_name
-
-    return result
+    # This field is not present in the sample Event Portal response;
+    # use the requested deployment-template default when it is absent.
+    result.setdefault("outgoingConnectionCount", 10)
+    return {k: v for k, v in result.items() if v is not None}
 
 
 # ---------------------------------------------------------
-# RDP Queue Binding mapping
+# Queue, Subscription and Queue Binding mapping
 # ---------------------------------------------------------
+
+def build_queue_object(
+    consumer: Dict[str, Any],
+    rdp_name: Optional[str],
+) -> List[Dict[str, Any]]:
+    queue_name = get_value(consumer, ("queueName", "name"))
+    if not queue_name:
+        return []
+    queue_name = str(queue_name)
+    owner = f"#rdp/{rdp_name}" if rdp_name else None
+    dead_queue = f"dm{queue_name}"
+    dmq = {
+        "queueName": dead_queue,
+        "owner": owner,
+        "permission": "consume",
+        "egressEnabled": True,
+    }
+    main_queue = {
+        "queueName": queue_name,
+        "deadMsgQueue": dead_queue,
+        "owner": owner,
+        "permission": "no-access",
+        "egressEnabled": True,
+        "accessType": "exclusive",
+        "maxRedeliveryCount": 4,
+    }
+    return [
+        {k: v for k, v in dmq.items() if v is not None},
+        {k: v for k, v in main_queue.items() if v is not None},
+    ]
+
+
+def build_subscription_object(consumer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    queue_name = get_value(consumer, ("queueName", "name"))
+    subscriptions = consumer.get("subscriptions", [])
+    if not queue_name or not isinstance(subscriptions, list):
+        return None
+    items = []
+    seen = set()
+    for subscription in subscriptions:
+        if isinstance(subscription, dict):
+            topic = subscription_value(subscription)
+            kind = subscription.get("subscriptionType", "topic")
+        else:
+            topic = subscription_value(subscription)
+            kind = "topic"
+        if topic and topic not in seen:
+            items.append({"subscriptionType": kind or "topic", "value": topic})
+            seen.add(topic)
+    return {"queueName": queue_name, "SUBSCRIPTION_LIST": items} if items else None
+
+
+def binding_payload(binding: Dict[str, Any]) -> Dict[str, Any]:
+    payload = config_payload(binding)
+    nested = payload.get("queueBindingConfiguration")
+    return nested if isinstance(nested, dict) else payload
+
 
 def build_queue_binding_object(
     binding: Dict[str, Any],
-    parent_rdp_name: Optional[str] = None,
+    consumer: Dict[str, Any],
+    rdp_name: Optional[str],
 ) -> Dict[str, Any]:
-
-    field_mapping = {
-        "restDeliveryPointName": (
-            "restDeliveryPointName",
-        ),
-        "queueBindingName": (
-            "queueBindingName",
-            "queueName",
-        ),
-        "postRequestTarget": (
-            "postRequestTarget",
-            "requestTarget",
-        ),
-        "requestTargetEvaluation": (
-            "requestTargetEvaluation",
-        ),
+    payload = binding_payload(binding)
+    queue_name = get_value(consumer, ("name", "queueName"))
+    result = {
+        "restDeliveryPointName": rdp_name,
+        "queueBindingName": queue_name,
     }
+    for field in ("postRequestTarget", "requestTargetEvaluation"):
+        value = payload.get(field)
+        if value is not None:
+            # The requested deployment format expects substitution-expressions
+            # where the Event Portal configuration has an evaluation setting.
+            result[field] = value
+    return {k: v for k, v in result.items() if v is not None}
 
-    result = map_available_fields(
-        binding,
-        field_mapping
-    )
-
-    if (
-        parent_rdp_name
-        and "restDeliveryPointName" not in result
-    ):
-        result["restDeliveryPointName"] = parent_rdp_name
-
-    return result
-
-
-# ---------------------------------------------------------
-# Request Header mapping
-# ---------------------------------------------------------
 
 def build_request_header_objects(
     binding: Dict[str, Any],
-    parent_rdp_name: Optional[str] = None,
+    consumer: Dict[str, Any],
+    rdp_name: Optional[str],
 ) -> List[Dict[str, Any]]:
-
-    headers = get_records(
-        binding.get("requestHeaders")
-    )
-
-    # Also support headers returned directly as an array.
-    if not headers and isinstance(
-        binding.get("requestHeaders"),
-        list
-    ):
-        headers = get_records(binding["requestHeaders"])
-
+    payload = config_payload(binding)
+    headers = get_records(payload.get("requestHeaders"))
+    queue_name = get_value(consumer, ("name", "queueName"))
     result = []
-
     for header in headers:
-
-        field_mapping = {
-            "restDeliveryPointName": (
-                "restDeliveryPointName",
-            ),
-            "queueBindingName": (
-                "queueBindingName",
-                "queueName",
-            ),
-            "protected": (
-                "protected",
-            ),
-            "headerName": (
-                "headerName",
-                "name",
-            ),
-            "headerValue": (
-                "headerValue",
-                "value",
-            ),
-        }
-
-        item = map_available_fields(
-            header,
-            field_mapping
-        )
-
-        if (
-            parent_rdp_name
-            and "restDeliveryPointName" not in item
-        ):
-            item["restDeliveryPointName"] = parent_rdp_name
-
-        if item.get("headerName"):
-            result.append(item)
-
-    # Support APIs that return one header directly on the binding.
-    if not headers:
-
-        direct_header = map_available_fields(
-            binding,
-            {
-                "restDeliveryPointName": (
-                    "restDeliveryPointName",
-                ),
-                "queueBindingName": (
-                    "queueBindingName",
-                    "queueName",
-                ),
-                "protected": ("protected",),
-                "headerName": ("headerName",),
-                "headerValue": ("headerValue",),
-            }
-        )
-
-        if (
-            parent_rdp_name
-            and "restDeliveryPointName" not in direct_header
-        ):
-            direct_header["restDeliveryPointName"] = parent_rdp_name
-
-        if direct_header.get("headerName"):
-            result.append(direct_header)
-
+        name = header.get("headerName")
+        if not name:
+            continue
+        result.append({
+            "restDeliveryPointName": rdp_name,
+            "queueBindingName": queue_name,
+            "protected": bool(header.get("protected", False)),
+            "headerName": name,
+            "headerValue": header.get("headerValue", ""),
+        })
     return result
 
 
@@ -1263,166 +1186,77 @@ def build_deployment_json(
     queue_bindings: List[Dict[str, Any]],
     profile_name_configurations: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
+    profile_section = build_client_profile(
+        rdp_configurations, profile_name_configurations
+    )["clientProfile"]
+    profile_names = [item["name"] for item in profile_section["create"]]
+    client_profile_name = profile_names[0] if len(profile_names) == 1 else None
 
     deployment = {
-
-        "ClientProfile": {
-            "Create": {}
-        },
-
-        "Queue": {
-            "create": []
-        },
-
-        "Subscription": {
-            "create": []
-        },
-
-        "RDP": {
-            "create": []
-        },
-
-        "RestConsumer": {
-            "create": []
-        },
-
-        "RDP_Queue_Binding": {
-            "create": []
-        },
-
-        "RDP_Queue_Binding_Request_Headers": {
-            "create": []
-        }
+        "clientProfile": profile_section,
+        "RDP": {"create": []},
+        "RestConsumer": {"create": []},
+        "Queue": {"create": []},
+        "Subscription": {"create": []},
+        "RDP_Queue_Binding": {"create": []},
+        "RDP_Queue_Binding_Request_Headers": {"create": []},
     }
 
-    # -----------------------------------------------------
-    # Client Profile
-    # -----------------------------------------------------
-
-    deployment["ClientProfile"] = build_client_profile(
-        rdp_configurations,
-        profile_name_configurations,
-    )
-
-    # -----------------------------------------------------
-    # Queue and Subscription
-    # -----------------------------------------------------
-
-    queue_names = set()
-    subscription_keys = set()
-
-    for consumer in consumers:
-
-        queue_object = build_queue_object(consumer)
-
-        queue_name = queue_object.get("queueName")
-
-        if queue_name and queue_name not in queue_names:
-
-            deployment["Queue"]["create"].append(
-                queue_object
-            )
-
-            queue_names.add(queue_name)
-
-        subscription_object = build_subscription_object(
-            consumer
-        )
-
-        if subscription_object:
-
-            key = subscription_object["queueName"]
-
-            if key not in subscription_keys:
-
-                deployment["Subscription"]["create"].append(
-                    subscription_object
-                )
-
-                subscription_keys.add(key)
-
-            else:
-
-                # Merge subscriptions when the same queue
-                # appears in multiple consumer records.
-
-                for existing in deployment["Subscription"]["create"]:
-
-                    if existing["queueName"] == key:
-
-                        existing["SUBSCRIPTION_LIST"] = list(
-                            dict.fromkeys(
-                                existing["SUBSCRIPTION_LIST"]
-                                + subscription_object["SUBSCRIPTION_LIST"]
-                            )
-                        )
-
-                        break
-
-    # -----------------------------------------------------
-    # RDP / REST Consumer
-    # -----------------------------------------------------
+    # Resolve the single RDP name from the Event Portal configuration.
+    rdp_names = []
+    for configuration in rdp_configurations:
+        name = rdp_name_from_config(configuration)
+        if name and name not in rdp_names:
+            rdp_names.append(name)
+    rdp_name = rdp_names[0] if rdp_names else None
 
     for configuration in rdp_configurations:
-
-        rdp_object = build_rdp_object(configuration)
-
-        rdp_name = rdp_object.get(
-            "restDeliveryPointName"
-        )
-
-        if rdp_object:
-            deployment["RDP"]["create"].append(
-                rdp_object
-            )
-
-        # Extract nested REST Consumer information.
-
-        rest_consumers = get_records(
-            configuration.get("restConsumers")
-        )
-
-        if not rest_consumers and get_value(
-            configuration,
-            ("remoteHost", "host")
-        ):
-            rest_consumers = [configuration]
-
+        rdp_object = build_rdp_object(configuration, client_profile_name)
+        if rdp_object and rdp_object not in deployment["RDP"]["create"]:
+            deployment["RDP"]["create"].append(rdp_object)
+        payload = config_payload(configuration)
+        rest_consumers = get_records(payload.get("restConsumers"))
         for rest_consumer in rest_consumers:
+            item = build_rest_consumer_object(rest_consumer, rdp_name_from_config(configuration))
+            if item.get("restConsumerName") and item not in deployment["RestConsumer"]["create"]:
+                deployment["RestConsumer"]["create"].append(item)
 
-            rest_object = build_rest_consumer_object(
-                rest_consumer,
-                rdp_name
-            )
-
-            if rest_object:
-                deployment["RestConsumer"]["create"].append(
-                    rest_object
-                )
-
-    # -----------------------------------------------------
-    # RDP Queue Binding / Request Headers
-    # -----------------------------------------------------
+    consumer_by_id = {str(c.get("id")): c for c in consumers if c.get("id")}
+    queue_seen = set()
+    subscription_by_queue = {}
+    for consumer in consumers:
+        queue_name = get_value(consumer, ("name", "queueName"))
+        if not queue_name:
+            continue
+        if queue_name not in queue_seen:
+            deployment["Queue"]["create"].extend(build_queue_object(consumer, rdp_name))
+            queue_seen.add(queue_name)
+        sub = build_subscription_object(consumer)
+        if sub:
+            existing = subscription_by_queue.get(queue_name)
+            if existing is None:
+                subscription_by_queue[queue_name] = sub
+            else:
+                old = existing["SUBSCRIPTION_LIST"]
+                for entry in sub["SUBSCRIPTION_LIST"]:
+                    if entry not in old:
+                        old.append(entry)
 
     for binding in queue_bindings:
-
-        binding_object = build_queue_binding_object(
-            binding
+        consumer = consumer_by_id.get(str(binding.get("entityId", "")))
+        if consumer is None:
+            # Some tenants return consumer ID in contextId or entity reference.
+            consumer = next((c for c in consumers if c.get("name") == binding.get("identifier")), None)
+        if consumer is None:
+            continue
+        binding_object = build_queue_binding_object(binding, consumer, rdp_name)
+        if binding_object.get("queueBindingName") and binding_object not in deployment["RDP_Queue_Binding"]["create"]:
+            deployment["RDP_Queue_Binding"]["create"].append(binding_object)
+        deployment["RDP_Queue_Binding_Request_Headers"]["create"].extend(
+            build_request_header_objects(binding, consumer, rdp_name)
         )
 
-        if binding_object:
-            deployment["RDP_Queue_Binding"]["create"].append(
-                binding_object
-            )
-
-        header_objects = build_request_header_objects(
-            binding	
-        )
-
-        deployment[
-            "RDP_Queue_Binding_Request_Headers"
-        ]["create"].extend(header_objects)
-
+    deployment["Subscription"]["create"] = list(subscription_by_queue.values())
     return deployment
 
 
@@ -1714,7 +1548,7 @@ def main() -> None:
 
     print(
         "Client Profile   :",
-        bool(deployment_json["ClientProfile"]["Create"])
+        bool(deployment_json["clientProfile"]["create"])
     )
 
     print(
