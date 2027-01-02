@@ -755,7 +755,10 @@ def print_rdp_configurations(
 import re
 
 
-OUTPUT_FOLDER = "script"
+# OUTPUT_FOLDER = "script"
+
+OUTPUT_FOLDER = "scripts"
+OUTPUT_FILENAME = "test_script.json"
 
 
 def get_value(
