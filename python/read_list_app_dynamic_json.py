@@ -371,6 +371,16 @@ CLIENT_PROFILE_NAME_ENDPOINT = (
 )
 
 
+def get_client_profile_name_configurations(
+    application_version_id: str,
+) -> List[Dict[str, Any]]:
+    """Retrieve Client Profile Name configurations for an application version."""
+
+    return get_all(
+        CLIENT_PROFILE_NAME_ENDPOINT,
+        {"entityIds": application_version_id},
+    )
+
 
 def get_rdp_configurations(
     application_version_id: str,
@@ -389,7 +399,6 @@ def get_rdp_configurations(
     )
 
 
-
 def print_rdp_configuration(
     configuration: Dict[str, Any],
     position: int,
@@ -400,19 +409,6 @@ def print_rdp_configuration(
     This is deliberate because the endpoint is beta and RDP settings vary
     by destination type.
     """
-
-     def get_client_profile_name_configurations(
-    application_version_id: str,
-) -> List[Dict[str, Any]]:
-    """
-    Retrieve Client Profile Name configurations associated
-    with an application version.
-    """
-
-    return get_all(
-        CLIENT_PROFILE_NAME_ENDPOINT,
-        {"entityIds": application_version_id},
-    )
 
     rdp_name = first_present(
         configuration,
@@ -457,104 +453,6 @@ def print_rdp_configuration(
     print(f"  Destination Type      : {display_value(destination_type)}")
     print(f"  Event Broker ID       : {display_value(event_broker_id)}")
     print(f"  Client Profile        : {display_value(client_profile)}")
-
-  def build_client_profile(
-    rdp_configurations: List[Dict[str, Any]],
-    profile_name_configurations: List[Dict[str, Any]],
-) -> Dict[str, Any]:
-
-    profile_names = set()
-
-    # -----------------------------------------------------
-    # First: Extract from Client Profile Name configurations
-    # -----------------------------------------------------
-
-    for configuration in profile_name_configurations:
-
-        value = configuration.get("value", {})
-
-        if isinstance(value, str):
-            profile_name = value
-
-        elif isinstance(value, dict):
-            profile_name = get_value(
-                value,
-                (
-                    "clientProfileName",
-                    "profileName",
-                    "clientProfile",
-                    "name",
-                )
-            )
-
-        else:
-            profile_name = None
-
-        # Also check direct fields in the API response.
-        if not profile_name:
-            profile_name = get_value(
-                configuration,
-                (
-                    "clientProfileName",
-                    "profileName",
-                    "clientProfile",
-                )
-            )
-
-        if isinstance(profile_name, dict):
-            profile_name = get_value(
-                profile_name,
-                ("name",)
-            )
-
-        if profile_name:
-            profile_names.add(str(profile_name).strip())
-
-    # -----------------------------------------------------
-    # Second: Fallback to RDP configurations
-    # -----------------------------------------------------
-
-    if not profile_names:
-
-        for configuration in rdp_configurations:
-
-            profile_name = get_value(
-                configuration,
-                (
-                    "clientProfileName",
-                    "clientProfile",
-                )
-            )
-
-            if isinstance(profile_name, dict):
-                profile_name = get_value(
-                    profile_name,
-                    ("name",)
-                )
-
-            if profile_name:
-                profile_names.add(str(profile_name).strip())
-
-    # -----------------------------------------------------
-    # Generate deployment object
-    # -----------------------------------------------------
-
-    if len(profile_names) == 1:
-        return {
-            "Create": {
-                "name": next(iter(profile_names))
-            }
-        }
-
-    if len(profile_names) > 1:
-        print(
-            "WARNING: Multiple Client Profile Names found:",
-            sorted(profile_names)
-        )
-
-    return {
-        "Create": {}
-    } 
 
     # Print common nested sections first when they are present.
     common_sections = (
@@ -872,8 +770,6 @@ def print_rdp_configurations(
 import re
 
 
-# OUTPUT_FOLDER = "script"
-
 OUTPUT_FOLDER = "scripts"
 OUTPUT_FILENAME = "test_script.json"
 
@@ -1025,45 +921,104 @@ def build_subscription_object(
 # Client Profile mapping
 # ---------------------------------------------------------
 
+def extract_client_profile_names(record: Any) -> List[str]:
+    """Extract profile names from the Client Profile Name API response.
+
+    The configuration endpoint may wrap its value in a nested object.
+    Only recognised profile-related properties are considered, avoiding
+    accidental use of unrelated entity names.
+    """
+
+    names: List[str] = []
+    profile_keys = (
+        "clientProfileName",
+        "profileName",
+        "clientProfile",
+        "clientProfileNames",
+    )
+    containers = (
+        "value",
+        "configuration",
+        "config",
+        "accessControl",
+        "accessControlConfiguration",
+        "clientProfileName",
+        "clientProfile",
+    )
+
+    def add_value(value: Any) -> None:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if cleaned and cleaned not in names:
+                names.append(cleaned)
+        elif isinstance(value, dict):
+            direct_name = get_value(value, ("name", "value"))
+            if isinstance(direct_name, str):
+                add_value(direct_name)
+            else:
+                scan(value)
+        elif isinstance(value, list):
+            for item in value:
+                add_value(item)
+
+    def scan(obj: Any) -> None:
+        if isinstance(obj, list):
+            for item in obj:
+                scan(item)
+            return
+        if not isinstance(obj, dict):
+            return
+
+        for key in profile_keys:
+            if key in obj:
+                add_value(obj[key])
+
+        for key in containers:
+            nested = obj.get(key)
+            if isinstance(nested, (dict, list)):
+                scan(nested)
+
+    scan(record)
+    return names
+
+
 def build_client_profile(
     rdp_configurations: List[Dict[str, Any]],
+    profile_name_configurations: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
 
     profile_names = set()
 
-    for configuration in rdp_configurations:
+    # Preferred source: Access Control / Client Profile Name configuration.
+    for configuration in profile_name_configurations:
+        for profile_name in extract_client_profile_names(configuration):
+            profile_names.add(profile_name)
 
-        profile_name = get_value(
-            configuration,
-            (
-                "clientProfileName",
-                "clientProfile",
-            )
-        )
-
-        if isinstance(profile_name, dict):
+    # Backward-compatible fallback: RDP configuration response.
+    if not profile_names:
+        for configuration in rdp_configurations:
             profile_name = get_value(
-                profile_name,
-                ("name",)
+                configuration,
+                ("clientProfileName", "clientProfile"),
             )
 
-        if profile_name:
-            profile_names.add(str(profile_name))
+            if isinstance(profile_name, dict):
+                profile_name = get_value(profile_name, ("name", "value"))
 
-    # The standard template supports one ClientProfile.Create object.
-    # Do not arbitrarily select one when multiple profiles are found.
+            if isinstance(profile_name, str) and profile_name.strip():
+                profile_names.add(profile_name.strip())
 
     if len(profile_names) == 1:
+        return {"Create": {"name": next(iter(profile_names))}}
 
-        return {
-            "Create": {
-                "name": next(iter(profile_names))
-            }
-        }
+    if len(profile_names) > 1:
+        print(
+            "WARNING: Multiple Client Profile Names were found; "
+            "not selecting one automatically:",
+            sorted(profile_names),
+        )
 
-    return {
-        "Create": {}
-    }
+    return {"Create": {}}
 
 
 # ---------------------------------------------------------
@@ -1344,10 +1299,10 @@ def build_deployment_json(
     # Client Profile
     # -----------------------------------------------------
 
-   deployment["ClientProfile"] = build_client_profile(
-    rdp_configurations,
-    profile_name_configurations,
-)
+    deployment["ClientProfile"] = build_client_profile(
+        rdp_configurations,
+        profile_name_configurations,
+    )
 
     # -----------------------------------------------------
     # Queue and Subscription
@@ -1480,44 +1435,18 @@ def save_deployment_json(
     deployment: Dict[str, Any],
 ) -> str:
 
-    # GitHub Actions checks out the repository into GITHUB_WORKSPACE.
-    # Locally, the current working directory is used.
-    repository_path = os.getenv(
-        "GITHUB_WORKSPACE",
-        os.getcwd()
-    )
+    repository_path = os.getenv("GITHUB_WORKSPACE", os.getcwd())
+    output_folder = os.path.join(repository_path, OUTPUT_FOLDER)
+    os.makedirs(output_folder, exist_ok=True)
+    output_file = os.path.join(output_folder, OUTPUT_FILENAME)
 
-    output_folder = os.path.join(
-        repository_path,
-        OUTPUT_FOLDER
-    )
-
-    # Create scripts folder if it does not exist.
-    os.makedirs(
-        output_folder,
-        exist_ok=True
-    )
-
-    # Fixed output filename.
-    output_file = os.path.join(
-        output_folder,
-        OUTPUT_FILENAME
-    )
-
-    # Write deployment JSON.
-    with open(
-        output_file,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
+    with open(output_file, "w", encoding="utf-8") as file:
         json.dump(
             deployment,
             file,
             indent=4,
-            ensure_ascii=False
+            ensure_ascii=False,
         )
-
         file.write("\n")
 
     print("\nGenerated Deployment JSON:")
@@ -1526,6 +1455,7 @@ def save_deployment_json(
     print(f"Output File     : {output_file}")
 
     return output_file
+
 
 # =========================================================
 # Main
@@ -1681,6 +1611,35 @@ def main() -> None:
                 f"WARNING: RDP retrieval failed: {error}"
             )
 
+        # ---------------------------------------------
+        # Client Profile Name / Access Control Configuration
+        # ---------------------------------------------
+
+        try:
+            profile_name_configurations = (
+                get_client_profile_name_configurations(version_id)
+            )
+
+            all_client_profile_name_configurations.extend(
+                profile_name_configurations
+            )
+
+            print(
+                "Client Profile Name Configurations:",
+                len(profile_name_configurations),
+            )
+
+            # Print the raw records to make API schema troubleshooting easier.
+            for profile_record in profile_name_configurations:
+                print("Client Profile Name API record:")
+                print_nested(profile_record, indent=4)
+
+        except requests.RequestException as error:
+            print(
+                "WARNING: Client Profile Name retrieval failed:",
+                error,
+            )
+
     # -----------------------------------------------------
     # Step 4: Remove duplicate API records
     # -----------------------------------------------------
@@ -1716,6 +1675,10 @@ def main() -> None:
         all_queue_bindings
     )
 
+    all_client_profile_name_configurations = remove_duplicates(
+        all_client_profile_name_configurations
+    )
+
     # -----------------------------------------------------
     # Step 5: Generate deployment JSON
     # -----------------------------------------------------
@@ -1723,7 +1686,10 @@ def main() -> None:
     deployment_json = build_deployment_json(
         consumers=all_consumers,
         rdp_configurations=all_rdp_configurations,
-        queue_bindings=all_queue_bindings
+        queue_bindings=all_queue_bindings,
+        profile_name_configurations=(
+            all_client_profile_name_configurations
+        ),
     )
 
     # -----------------------------------------------------
@@ -1733,33 +1699,6 @@ def main() -> None:
     output_file = save_deployment_json(
         application_name,
         deployment_json
-    )
-    # ---------------------------------------------
-# Client Profile Name Configuration
-# ---------------------------------------------
-
-try:
-
-    profile_name_configurations = (
-        get_client_profile_name_configurations(
-            version_id
-        )
-    )
-
-    all_client_profile_name_configurations.extend(
-        profile_name_configurations
-    )
-
-    print(
-        "Client Profile Name Configurations:",
-        len(profile_name_configurations)
-    )
-
-except requests.RequestException as error:
-
-    print(
-        "WARNING: Client Profile Name retrieval failed:",
-        error
     )
 
     # -----------------------------------------------------
