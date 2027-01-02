@@ -1361,25 +1361,31 @@ def save_deployment_json(
     deployment: Dict[str, Any],
 ) -> str:
 
+    # GitHub Actions checks out the repository into GITHUB_WORKSPACE.
+    # Locally, the current working directory is used.
+    repository_path = os.getenv(
+        "GITHUB_WORKSPACE",
+        os.getcwd()
+    )
+
+    output_folder = os.path.join(
+        repository_path,
+        OUTPUT_FOLDER
+    )
+
+    # Create scripts folder if it does not exist.
     os.makedirs(
-        OUTPUT_FOLDER,
+        output_folder,
         exist_ok=True
     )
 
-    safe_name = re.sub(
-        r"[^A-Za-z0-9_.-]+",
-        "_",
-        application_name
-    ).strip("._")
-
-    if not safe_name:
-        safe_name = "application"
-
+    # Fixed output filename.
     output_file = os.path.join(
-        OUTPUT_FOLDER,
-        f"solace_objects_{safe_name}.json"
+        output_folder,
+        OUTPUT_FILENAME
     )
 
+    # Write deployment JSON.
     with open(
         output_file,
         "w",
@@ -1393,11 +1399,14 @@ def save_deployment_json(
             ensure_ascii=False
         )
 
+        file.write("\n")
+
     print("\nGenerated Deployment JSON:")
-    print(output_file)
+    print(f"Repository Path : {repository_path}")
+    print(f"Output Folder   : {OUTPUT_FOLDER}")
+    print(f"Output File     : {output_file}")
 
     return output_file
-
 
 # =========================================================
 # Main
