@@ -7,6 +7,9 @@
     "Queue": {
         "create": [
             {
+                "queueName": "q-test-another"
+            },
+            {
                 "queueName": "q-test-consumer"
             }
         ]
@@ -14,9 +17,16 @@
     "Subscription": {
         "create": [
             {
+                "queueName": "q-test-another",
+                "SUBSCRIPTION_LIST": [
+                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"h0golnvghvv\"}], \"id\": \"0dabp9wcemc\", \"subscriptionType\": \"topic\", \"value\": \"test/event/type/another\"}"
+                ]
+            },
+            {
                 "queueName": "q-test-consumer",
                 "SUBSCRIPTION_LIST": [
-                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"wmle89rq9ne\"}], \"id\": \"kce6n4xn43o\", \"subscriptionType\": \"topic\", \"value\": \"test/event/myself/testevent\"}"
+                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"wmle89rq9ne\"}], \"id\": \"kce6n4xn43o\", \"subscriptionType\": \"topic\", \"value\": \"test/event/myself/testevent\"}",
+                    "{\"attractedEventVersionIds\": [{\"eventMeshIds\": [], \"eventVersionId\": \"h0golnvghvv\"}], \"id\": \"19zuy3lpvw7\", \"subscriptionType\": \"topic\", \"value\": \"test/event/type/another\"}"
                 ]
             }
         ]
